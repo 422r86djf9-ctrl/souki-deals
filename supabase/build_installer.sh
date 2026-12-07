@@ -181,3 +181,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
   echo
   echo "commit;"
 } > "$HERE/MISE_A_JOUR_024_CAISSIERS.sql"
+
+{
+  echo "begin;"
+  echo "-- SOUKI DEALS : mise a jour 025 (video du commerce, 10 secondes). Relancable."
+  cat "$HERE/migrations/025_clips.sql"
+  echo
+  echo "commit;"
+} > "$HERE/MISE_A_JOUR_025_VIDEO.sql"

@@ -50,7 +50,7 @@ create policy photos_select on storage.objects for select
 
 -- Signalement d'une photo
 alter table public.reports drop constraint if exists reports_kind_check;
-alter table public.reports add constraint reports_kind_check check (kind in ('prix', 'halal', 'achat', 'photo', 'autre'));
+alter table public.reports add constraint reports_kind_check check (kind in ('prix', 'halal', 'achat', 'photo', 'video', 'autre'));
 create or replace function public.report_create(p_shop_id uuid, p_kind text, p_body text, p_product_id int default null)
 returns bigint language plpgsql security definer set search_path = public as $$
 declare v_id bigint;

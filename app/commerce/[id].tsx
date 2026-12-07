@@ -3,7 +3,9 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StatusBar, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ClipPlayer } from '../../src/components/ClipPlayer';
 import { Icon } from '../../src/components/Icon';
+import { clipUrl } from '../../src/lib/clips';
 import { euros, finalCents, Kind, kindLabel, openDirections, Product, unitLabel } from '../../src/lib/deals';
 import { t } from '../../src/lib/i18n';
 import { photoUrl } from '../../src/lib/photos';
@@ -23,6 +25,7 @@ type Shop = {
   hours: string | null;
   description: string | null;
   discount_pct: number;
+  clip_path: string | null;
 };
 
 export default function Commerce() {
@@ -36,7 +39,8 @@ export default function Commerce() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportKind, setReportKind] = useState<'prix' | 'halal' | 'photo' | 'autre'>('prix');
+  const [reportKind, setReportKind] = useState<'prix' | 'halal' | 'photo' | 'video' | 'autre'>('prix');
+  const [clipFailed, setClipFailed] = useState(false);
   const [zoom, setZoom] = useState<Product | null>(null);
   const [reportProduct, setReportProduct] = useState<number | null>(null);
   const [reportText, setReportText] = useState('');
@@ -62,7 +66,7 @@ export default function Commerce() {
     (async () => {
       try {
         const [s, p, pr] = await Promise.all([
-          supabase.from('shops').select('id, name, kind, address, lat, lng, phone, halal_cert, hours, description, discount_pct').eq('id', id).maybeSingle(),
+          supabase.from('shops').select('id, name, kind, address, lat, lng, phone, halal_cert, hours, description, discount_pct, clip_path').eq('id', id).maybeSingle(),
           supabase
             .from('products')
             .select('id, shop_id, name, category, unit, price_cents, discount_pct, in_stock, active, packaged, photo_path')
@@ -131,8 +135,10 @@ export default function Commerce() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Stack.Screen options={{ headerShown: false, title: shop.name }} />
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
-        <View style={{ height: 230 + top, backgroundColor: colors.prune }}>
-          {cover ? (
+        <View style={{ height: (shop.clip_path && !clipFailed ? 320 : 230) + top, backgroundColor: colors.prune }}>
+          {shop.clip_path && !clipFailed ? (
+            <ClipPlayer url={clipUrl(shop.clip_path) as string} onError={() => setClipFailed(true)} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
+          ) : cover ? (
             <Image source={{ uri: photoUrl(cover) as string }} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} resizeMode="cover" accessibilityLabel={shop.name} />
           ) : (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: top }}>
@@ -279,6 +285,7 @@ export default function Commerce() {
             <Chip label={t('Prix faux')} selected={reportKind === 'prix'} onPress={() => setReportKind('prix')} />
             <Chip label={t('Doute sur le halal')} selected={reportKind === 'halal'} onPress={() => setReportKind('halal')} />
             {reportKind === 'photo' ? <Chip label={t('Photo trompeuse')} selected onPress={() => undefined} /> : null}
+            {shop.clip_path ? <Chip label={t('Vidéo trompeuse')} selected={reportKind === 'video'} onPress={() => setReportKind('video')} /> : null}
             <Chip label={t('Autre')} selected={reportKind === 'autre'} onPress={() => setReportKind('autre')} />
           </View>
           <TextInput
