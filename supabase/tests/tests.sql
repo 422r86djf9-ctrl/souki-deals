@@ -691,6 +691,27 @@ select admin_remove_product_photo(:'gigot');
 select t.ok((select photo_path is null from products where id = :'gigot')
             and not exists (select 1 from reports where kind = 'photo' and status = 'open'), 'Photo retirée, signalement traité');
 
+-- ---------- Vidéo du commerce (10 s) ----------
+select t.login(:'m1');
+insert into storage.objects (bucket_id, name) values ('clips', 'shops/' || :'m1shop' || '/clip-1.mp4');
+select t.fails(format($$insert into storage.objects (bucket_id, name) values ('clips', 'shops/%s/pirate.mp4')$$, :'m2shop'),
+               'Pas d''envoi de vidéo dans le dossier d''un autre commerce');
+update shops set clip_path = 'shops/' || :'m1shop' || '/clip-1.mp4' where id = :'m1shop';
+select t.ok((select clip_path = 'shops/' || :'m1shop' || '/clip-1.mp4' and clip_updated_at is not null from shops where id = :'m1shop'),
+            'Le commerçant met sa vidéo');
+select t.throws(format($$update shops set clip_path = 'shops/%s/x.mp4' where id = %L$$, :'m2shop', :'m1shop'), 'BAD_CLIP',
+                'Vidéo rangée dans le dossier d''un autre commerce : refusée');
+select t.throws(format($$update shops set clip_path = 'shops/%s/x.exe' where id = %L$$, :'m1shop', :'m1shop'), 'BAD_CLIP',
+                'Seulement des fichiers vidéo .mp4 ou .mov');
+select t.login(:'c1');
+select t.ok((select clip_path is not null from shops where id = :'m1shop'), 'Le client voit la vidéo');
+select t.ok(report_create(:'m1shop', 'video', 'Vidéo qui ne correspond pas') > 0, 'Le client peut signaler une vidéo');
+select t.throws(format($$select admin_remove_shop_clip(%L)$$, :'m1shop'), 'NOT_ADMIN', 'Seul le fondateur retire une vidéo');
+select t.login(:'admin');
+select admin_remove_shop_clip(:'m1shop');
+select t.ok((select clip_path is null and clip_updated_at is null from shops where id = :'m1shop')
+            and not exists (select 1 from reports where kind = 'video' and status = 'open'), 'Vidéo retirée, signalement traité');
+
 -- ---------- Limites ----------
 select t.login(:'admin');
 select admin_update_settings(5, 5, 24, 1, 120, 50000, 24, 150, 3);

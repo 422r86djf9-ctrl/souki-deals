@@ -2,6 +2,8 @@
 import { Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { ClipPlayer } from '../../src/components/ClipPlayer';
+import { clipUrl, CLIP_SECONDS, deleteClip, recordShopClip } from '../../src/lib/clips';
 import { euros, finalCents, parseEuros, Product, unitLabel } from '../../src/lib/deals';
 import { t } from '../../src/lib/i18n';
 import { deletePhoto, photoUrl, takeProductPhoto } from '../../src/lib/photos';
@@ -12,7 +14,9 @@ type Form = { id: number | null; name: string; category: string; unit: 'piece' |
 const EMPTY: Form = { id: null, name: '', category: '', unit: 'piece', price: '', discount: '', inStock: true, packaged: false, photo: null };
 
 export default function Produits() {
-  const [shop, setShop] = useState<{ id: string; discount_pct: number } | null>(null);
+  const [shop, setShop] = useState<{ id: string; discount_pct: number; clip_path: string | null } | null>(null);
+  const [clipBusy, setClipBusy] = useState(false);
+  const [clipError, setClipError] = useState('');
   const [minDiscount, setMinDiscount] = useState(5);
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<Form | null>(null);
@@ -24,7 +28,7 @@ export default function Produits() {
   const load = useCallback(async () => {
     const { data: u } = await supabase.auth.getUser();
     const [s, st] = await Promise.all([
-      supabase.from('shops').select('id, discount_pct').eq('owner_id', u.user?.id ?? '').maybeSingle(),
+      supabase.from('shops').select('id, discount_pct, clip_path').eq('owner_id', u.user?.id ?? '').maybeSingle(),
       supabase.from('settings').select('discount_min').eq('id', 1).single(),
     ]);
     if (st.data) setMinDiscount(Number(st.data.discount_min));
@@ -116,6 +120,49 @@ export default function Produits() {
     }
   }
 
+  // Vidéo du commerce : enregistrée tout de suite sur la fiche, l'ancienne est effacée
+  async function addClip(source: 'camera' | 'library') {
+    if (!shop) return;
+    setClipError('');
+    setClipBusy(true);
+    try {
+      const path = await recordShopClip(shop.id, source);
+      if (path) {
+        const { error } = await supabase.from('shops').update({ clip_path: path }).eq('id', shop.id);
+        if (error) {
+          deleteClip(path);
+          throw error;
+        }
+        deleteClip(shop.clip_path);
+        setShop({ ...shop, clip_path: path });
+      }
+    } catch (e) {
+      setClipError(errorMessage(e));
+    } finally {
+      setClipBusy(false);
+    }
+  }
+
+  function removeClip() {
+    if (!shop?.clip_path) return;
+    Alert.alert(t('Retirer la vidéo ?'), t('Les clients ne la verront plus.'), [
+      { text: t('Non'), style: 'cancel' },
+      {
+        text: t('Oui, retirer'),
+        style: 'destructive',
+        onPress: async () => {
+          setClipBusy(true);
+          const old = shop.clip_path;
+          const { error } = await supabase.from('shops').update({ clip_path: null }).eq('id', shop.id);
+          setClipBusy(false);
+          if (error) return setClipError(errorMessage(error));
+          deleteClip(old);
+          setShop({ ...shop, clip_path: null });
+        },
+      },
+    ]);
+  }
+
   function remove(p: Product) {
     Alert.alert(t('Retirer ce produit ?'), p.name, [
       { text: t('Non'), style: 'cancel' },
@@ -142,6 +189,34 @@ export default function Produits() {
         <Muted>
           {t('Mettez vos prix habituels : les clients voient le prix après votre remise ({pct} % sur tout le magasin).', { pct: shop.discount_pct })}
         </Muted>
+
+        <View style={[styles.card, { marginTop: 12 }]}>
+          <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{t('Vidéo de mon commerce ({n} s)', { n: CLIP_SECONDS })}</Text>
+          <Muted>{t('Filmez vos produits pendant {n} secondes : les clients voient le clip, sans le son, en ouvrant votre fiche.', { n: CLIP_SECONDS })}</Muted>
+          {shop.clip_path ? (
+            <ClipPlayer url={clipUrl(shop.clip_path) as string} style={{ height: 220, borderRadius: 14, marginTop: 10 }} />
+          ) : null}
+          {clipBusy ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 10 }}>
+              <ActivityIndicator color={colors.prune} />
+              <Muted>{t('Envoi de la vidéo…')}</Muted>
+            </View>
+          ) : null}
+          <ErrorText>{clipError}</ErrorText>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Button title={shop.clip_path ? t('Refilmer') : t('Filmer {n} s', { n: CLIP_SECONDS })} onPress={() => addClip('camera')} disabled={clipBusy} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title={t('Galerie')} variant="secondary" onPress={() => addClip('library')} disabled={clipBusy} />
+            </View>
+          </View>
+          {shop.clip_path ? (
+            <Pressable onPress={removeClip} disabled={clipBusy} accessibilityRole="button" style={{ paddingVertical: 6 }}>
+              <Text style={{ color: colors.danger, fontWeight: '700' }}>{t('Retirer la vidéo')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         {form ? (
           <View style={[styles.card, { marginTop: 12, borderColor: colors.prune }]}>
